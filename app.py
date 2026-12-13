@@ -29,150 +29,75 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 from scipy.spatial.distance import euclidean
-from dash_table import DataTable
+import ui
 
 # Dash 애플리케이션 생성
-app = dash.Dash(__name__, suppress_callback_exceptions=True)
-app.title = ('Dashboard | Plate Discipline')
+app = dash.Dash(__name__, suppress_callback_exceptions=True,
+                meta_tags=[{'name': 'viewport', 'content': 'width=device-width, initial-scale=1'}])
+app.title = 'Plate Discipline 유사도 | MLB 2015~2024'
 server = app.server
 
+# 지표 설명에 쓰는 표
+discipline_metrics = [
+    ('O-Swing%', '존 밖의 투구 스윙 / 존 밖의 투구 수', ''),
+    ('Z-Swing%', '존 안의 투구 스윙 / 존 안의 투구 수', ''),
+    ('Swing%', '스윙 / 전체 투구', ''),
+    ('Zone%', '스트라이크 존 내의 투구 수 / 총 투구 수', ''),
+    ('O-Contact%', '존 밖의 투구에 컨택한 투구 수 / 존 밖의 투구에 스윙한 투구 수', ''),
+    ('Z-Contact%', '존 안의 투구에 컨택한 투구 수 / 존 안의 투구에 스윙한 투구 수', ''),
+    ('Contact%', '컨택한 투구 수 / 스윙한 투구 수', ''),
+    ('초구 스윙%', '첫 번째 투구에 스윙한 투구 수 / 첫 번째 투구 수', '타자 유사도 분석에서만 사용'),
+    ('초구 스트라이크%', '첫 번째 투구가 스트라이크인 투구 수 / 첫 번째 투구 수', '투수 유사도 분석에서만 사용'),
+    ('SwStr%', '헛스윙 / 총 투구 수', ''),
+    ('CStr%', '콜 스트라이크 / 총 투구 수', ''),
+    ('CSW%', '헛스윙+콜 스트라이크 / 총 투구 수', 'SwStr% + CStr% = CSW%'),
+]
+batted_ball_metrics = [
+    ('평균 타구 속도', '인플레이 타구 속도 평균(km/h)'),
+    ('평균 발사각', '인플레이 타구 발사 각도 평균(°)'),
+    ('최고 타구 속도', '인플레이 타구 최고 속도(km/h)'),
+    ('GB%', '전체 인플레이 타구 중 땅볼의 비율'),
+    ('FB%', '전체 인플레이 타구 중 뜬공의 비율'),
+    ('LD%', '전체 인플레이 타구 중 라인드라이브의 비율'),
+    ('PU%', '전체 인플레이 타구 중 팝플라이의 비율'),
+]
+
+def info_table(heads, rows):
+    return html.Div(html.Table([html.Thead(html.Tr([html.Th(h) for h in heads])),
+                                html.Tbody([html.Tr([html.Td(c) for c in r]) for r in rows])]), className='table-wrap')
+
+# 지표 설명
 layer0_layout = html.Div([
-    html.H1("Plate Discipline 유사도 프로그램", style={'margin-bottom': '20px'}),
-    html.P("안녕하세요, Plate Discipline 유사도 프로그램을 방문해주셔서 감사합니다. "
-            "해당 프로그램은 타자와 투수의 이름을 입력하면 유클리드 거리에 기반해서 입력한 선수와 유사한 선수들을 확인하실 수 있습니다. "
-            "2015시즌부터 2024시즌까지의 선수 데이터를 제공합니다 :)", style={'margin-bottom': '30px'}),
-    
-    html.H2("Plate Discipline", style={'margin-top': '40px', 'margin-bottom': '10px'}),
-    html.P("Plate Discipline은 '스트라이크 존 통제력', 줄여서 '존 통제력'이라고 합니다. "
-           "타자가 타석에서 스트라이크존을 빠르게 파악하고, 침착하게 대응하는 능력을 뜻합니다. "
-           "플레이트 디시플린은 타석에서 적응력과 참을성, 좋지 않은 공을 거를 수 있는 능력입니다. "
-           "우열을 가리기보다는 타자의 캐릭터에 가까운 지표라고 볼 수 있습니다.", style={'margin-bottom': '30px'}),
-    
-    html.H2("유클리드 거리", style={'margin-top': '40px', 'margin-bottom': '10px'}),
-    html.P("유클리드 거리는 두 점 사이의 직선 거리를 계산하는 방법으로, 두 점 간의 좌표 차이를 제곱하여 합산하고, 그 합의 제곱근을 구하는 방식으로 계산됩니다. "
-           "이 프로그램에서는 선수의 Plate Discipline 지표들을 각각의 좌표로 간주하여 유클리드 거리를 계산하며, 이를 통해 두 선수의 유사성을 측정합니다. "
-           "유클리드 거리가 짧을수록 두 선수의 Plate Discipline 특성이 유사하다고 해석할 수 있습니다.", style={'margin-bottom': '30px'}),
-    
-    html.H2("유사도 계산에 사용된 지표", style={'margin-top': '40px'}),
-    html.H3("Plate Discipline", style={'margin-top': '40px', 'margin-bottom': '10px'}),
-    
-    DataTable(
-        columns=[
-            {"name": "지표", "id": "metric"},
-            {"name": "계산식", "id": "formula"},
-            {"name": "비고", "id": "note"}
-        ],
-        data=[
-            {"metric": "O-Swing%", "formula": "존 밖의 투구 스윙 / 존 밖의 투구 수", "note": ""},
-            {"metric": "Z-Swing%", "formula": "존 안의 투구 스윙 / 존 안의 투구 수", "note": ""},
-            {"metric": "Swing%", "formula": "스윙 / 전체 투구", "note": ""},
-            {"metric": "Zone%", "formula": "스트라이크 존 내의 투구 수 / 총 투구 수", "note": ""},
-            {"metric": "O-Contact%", "formula": "존 밖의 투구에 컨택한 투구 수 / 존 밖의 투구에 스윙한 투구 수", "note": ""},
-            {"metric": "Z-Contact%", "formula": "존 안의 투구에 컨택한 투구 수 / 존 안의 투구에 스윙한 투구 수", "note": ""},
-            {"metric": "Contact%", "formula": "컨택한 투구 수 / 스윙한 투구 수", "note": ""},
-            {"metric": "First Pitch Swing%", "formula": "첫 번째 투구에 스윙한 투구 수 / 첫 번째 투구 수", "note": "타자 유사도 분석에서만 사용", "batter_inclusion": "O", "pitcher_inclusion": "X"},
-            {"metric": "First Pitch Strike%", "formula": "첫 번째 투구가 스트라이크인 투구 수 / 첫 번째 투구 수", "note": "투수 유사도 분석에서만 사용", "batter_inclusion": "X", "pitcher_inclusion": "O"},
-            {"metric": "SwStr%", "formula": "헛스윙 / 총 투구 수", "note": ""},
-            {"metric": "Cstr%", "formula": "콜 스트라이크 / 총 투구 수", "note": ""},
-            {"metric": "Csw%", "formula": "헛스윙+콜 스트라이크 / 총 투구 수", "note": "SwStr% + Cstr% = Csw%"}
-        ],
-        style_cell={'textAlign': 'center'},
-        style_header={
-            'fontWeight': 'bold',
-            'backgroundColor': '#f2f2f2'
-        },
-        style_table={'width': '60%', 'margin-left': '0', 'margin-bottom': '30px'}
-    ),
-    
-    html.H3("Batted Ball", style={'margin-top': '50px', 'margin-bottom': '10px'}),
+    html.H2("Plate Discipline이란"),
+    html.P("타자가 스트라이크존을 빠르게 파악하고 침착하게 대응하는 능력입니다. '존 통제력'이라고도 합니다. "
+           "좋지 않은 공을 거르는 참을성과 타석에서의 적응력이 드러납니다. 우열을 가리기보다 타자의 성향을 보여 주는 지표에 가깝습니다."),
+    html.H2("비슷한 선수를 찾는 방법"),
+    html.P("선수의 지표 하나하나를 좌표로 보고 두 선수 사이의 유클리드 거리를 구합니다. "
+           "좌표 차이를 제곱해 더한 뒤 제곱근을 씌운 값입니다. 거리가 짧을수록 두 선수의 특성이 비슷합니다."),
+    html.H2("계산에 쓴 지표"),
+    html.Div([html.H3("Plate Discipline"), info_table(['지표', '계산식', '비고'], discipline_metrics)], className='card'),
+    html.Div([html.H3("타구 (Batted Ball)"), info_table(['지표', '설명'], batted_ball_metrics)], className='card'),
+    html.H2("데이터 안내"),
+    dcc.Markdown("""데이터는 Baseball Savant의 PBP 데이터를 사용했습니다. 따라서 Baseball Savant에서 보는 선수의 데이터와 약간의 차이가 있을 수 있습니다.
+PBP 데이터에는 자동고의4구가 없고, 존 설정이 어떤지 확인할 수 없기 때문입니다.
 
-    DataTable(
-        columns=[
-            {"name": "지표", "id": "metric"},
-            {"name": "설명", "id": "formula"}
-        ],
-        data=[
-            {"metric": "Exitspeed Avg", "formula": "인플레이 타구 속도 평균(km/h)"},
-            {"metric": "Angle Avg", "formula": "인플레이 타구 발사 각도 평균(°)"},
-            {"metric": "Exitspeed Max", "formula": "인플레이 타구 최고 속도(km/h)"},
-            {"metric": "GB%", "formula": "전체 인플레이 타구 중 땅볼의 비율"},
-            {"metric": "FB%", "formula": "전체 인플레이 타구 중 뜬공의 비율"},
-            {"metric": "LD%", "formula": "전체 인플레이 타구 중 라인드라이브의 비율"},
-            {"metric": "PU%", "formula": "전체 인플레이 타구 중 팝플라이의 비율"},
-        ],
-        style_cell={'textAlign': 'center'},
-        style_header={
-            'fontWeight': 'bold',
-            'backgroundColor': '#f2f2f2'
-        },
-        style_table={'width': '40%', 'margin-left': '0', 'margin-bottom': '30px'}
-    ),
-    
-    
-    html.H2("특이사항", style={'margin-top': '20px', 'margin-bottom': '10px'}),
-    dcc.Markdown(
-        """
-        데이터는 Baseball Savant의 PBP 데이터를 사용했습니다. 따라서 Baseball Savant에서 보는 선수의 데이터와 약간의 차이가 있을 수 있습니다.
-        PBP 데이터에는 자동고의4구가 없고, 존 설정이 어떤지 확인할 수 없기 때문입니다.  
-        
-        위 지표들에서 사용하는 스트라이크 존은 실제 심판이 판정한 존이 아닙니다. 규정대로 계산한 이론적인 존입니다.
-        
-        존 설정은 [이 곳](https://tangotiger.net/strikezone/zone%20chart.png)을 참고했습니다.
-        
-        PC 또는 태블릿 환경에서의 사용을 권장드립니다.
-        """,
-        style={'margin-top': '30px', 'margin-bottom': '30px'}
-    )
-])
+위 지표들에서 사용하는 스트라이크 존은 실제 심판이 판정한 존이 아닙니다. 규정대로 계산한 이론적인 존입니다.
 
-# 1번 프로그램 레이아웃 (투수 유사도 분석)
-layer1_layout = html.Div([
-    html.H1("투수"),
-    dcc.Dropdown(
-        id='pitcher-dropdown',
-        options=[{'label': name, 'value': name} for name in result_df_p['pitcher_name_id']],
-        style={'width': '100%'}
-    ),
-    html.Div(id='pitcher-output-container'),
-    html.Div(id='pitcher-similarity-graph-container'),
-    html.Div(id='pitcher-similarity-graph-batted-ball-container'),
-    html.Div(id='pitcher-similarity-strip-container'),
-    html.Div(id='pitcher-similarity-strip-batted-ball-container'),
-    html.Div(id='pitcher-percentile-bar-chart-container'),
-    html.Div(id='pitcher-percentile-bar-chart-batted-ball-container'),
-    html.Div(id='pitcher-difference-from-avg-chart-container'),
-    html.Div(id='pitcher-difference-from-avg-chart-batted-ball-container'),
-    html.Div(id='pitcher-euclidean-distance-scatter-container'),  # Euclidean distance scatter container 추가
-])
+존 범위는 [존 설정표](https://tangotiger.net/strikezone/zone%20chart.png)를 참고했습니다.""", className='notes')
+], className='about')
 
-# 2번 프로그램 레이아웃 (타자 유사도 분석)
-layer2_layout = html.Div([
-    html.H1("타자"),
-    dcc.Dropdown(
-        id='batter-dropdown',
-        options=[{'label': name, 'value': name} for name in result_df['batter_name_id']],
-        style={'width': '100%'}
-    ),
-    html.Div(id='batter-output-container'),
-    html.Div(id='batter-similarity-graph-container'),
-    html.Div(id='batter-similarity-graph-batted-ball-container'),
-    html.Div(id='batter-similarity-strip-container'),
-    html.Div(id='batter-similarity-strip-batted-ball-container'),
-    html.Div(id='batter-percentile-bar-chart-container'),
-    html.Div(id='batter-percentile-bar-chart-batted-ball-container'),
-    html.Div(id='batter-difference-from-avg-chart-container'),
-    html.Div(id='batter-difference-from-avg-chart-batted-ball-container'),
-    html.Div(id='batter-euclidean-distance-scatter-container'),  # Euclidean distance scatter container 추가
-])
+layer1_layout = ui.analysis('pitcher', '투수', ui.options(result_df_p, 'pitcher_name_id', 'pitcher_name_new'), 'Tarik Skubal_669373_2024')
+layer2_layout = ui.analysis('batter', '타자', ui.options(result_df, 'batter_name_id', 'batter_name_new'), 'Juan Soto_665742_2024')
 
-# 탭을 사용하여 세 개의 레이어를 구분
 app.layout = html.Div([
-    dcc.Tabs(id='tabs', value='layer0', children=[
-        dcc.Tab(label='시작하기 앞서', value='layer0'),
-        dcc.Tab(label='투수', value='layer1'),
+    html.Header(html.Div([html.H1("Plate Discipline 유사도"),
+                          html.P("공을 고르는 성향과 타구가 비슷한 MLB 선수를 찾습니다. 2015~2024시즌 타자와 투수를 비교합니다.")]), className='top'),
+    html.Div(dcc.Tabs(id='tabs', value='layer2', mobile_breakpoint=0, children=[
         dcc.Tab(label='타자', value='layer2'),
-    ]),
-    html.Div(id='tabs-content')
+        dcc.Tab(label='투수', value='layer1'),
+        dcc.Tab(label='지표 설명', value='layer0'),
+    ]), className='tabs-wrap'),
+    html.Main(id='tabs-content')
 ])
 
 #-----------------------------------------------------------------------------------------------------------------------------
@@ -264,6 +189,16 @@ def pitcher_calculate_difference_from_mean(row, df_swing_table_all):
 
 #-----------------------------------------------------------------------------------------------------------------------------
 
+# 한 행씩 돌던 계산을 열 단위로 한 번에 처리 (결과는 같고 속도만 빠름)
+def fast_distance(df, target_values, columns):
+    diff = df[columns].to_numpy(dtype=float) - np.asarray(target_values, dtype=float)
+    return pd.Series(np.sqrt((diff ** 2).sum(axis=1)), index=df.index)
+
+def fast_difference(df, columns):
+    mean = df_swing_table_all.drop_duplicates('game_year').set_index('game_year')[columns]
+    values = df[columns].to_numpy(dtype=float) - mean.loc[df['game_year']].to_numpy(dtype=float)
+    return pd.DataFrame(values, index=df.index, columns=[f"{c}_diff_from_avg" for c in columns]).round(2)
+
 # 타자 Plate Discipline 유사도 계산 함수
 def calculate_batter_similarity(batter_name_id_input):
     if batter_name_id_input not in result_df['batter_name_id'].values:
@@ -286,9 +221,7 @@ def calculate_batter_similarity(batter_name_id_input):
     
     target_values = target_row[columns_to_compare_batter].values
 
-    df_exclude_self['euclidean_distance'] = df_exclude_self.apply(
-        lambda row: euclidean(target_values, row[columns_to_compare_batter].values), axis=1
-    )
+    df_exclude_self['euclidean_distance'] = fast_distance(df_exclude_self, target_values, columns_to_compare_batter)
 
     df_exclude_self['euclidean_distance'] = round(df_exclude_self['euclidean_distance'], 2)
 
@@ -304,7 +237,7 @@ def calculate_batter_similarity(batter_name_id_input):
     target_row_with_distance['euclidean_distance'] = 0.0
     target_row_with_distance['similarity_percent'] = 100.0
 
-    df_with_diff = df_exclude_self.apply(lambda row: pd.Series(batter_calculate_difference_from_mean(row, df_swing_table_all)), axis=1)
+    df_with_diff = fast_difference(df_exclude_self, original_columns_batter)
     df_exclude_self = pd.concat([df_exclude_self, df_with_diff], axis=1).reset_index(drop=True)
 
     if 1 <= target_pa <= 100:
@@ -342,9 +275,7 @@ def calculate_pitcher_similarity(pitcher_name_id_input):
 
     target_values = target_row[columns_to_compare_pitcher].values
 
-    df_exclude_self['euclidean_distance'] = df_exclude_self.apply(
-        lambda row: euclidean(target_values, row[columns_to_compare_pitcher].values), axis=1
-    )
+    df_exclude_self['euclidean_distance'] = fast_distance(df_exclude_self, target_values, columns_to_compare_pitcher)
 
     df_exclude_self['euclidean_distance'] = round(df_exclude_self['euclidean_distance'], 2)
 
@@ -360,7 +291,7 @@ def calculate_pitcher_similarity(pitcher_name_id_input):
     target_row_with_distance['euclidean_distance'] = 0.0
     target_row_with_distance['similarity_percent'] = 100.0
 
-    df_with_diff = df_exclude_self.apply(lambda row: pd.Series(pitcher_calculate_difference_from_mean(row, df_swing_table_all)), axis=1)
+    df_with_diff = fast_difference(df_exclude_self, original_columns_pitcher)
     df_exclude_self = pd.concat([df_exclude_self, df_with_diff], axis=1).reset_index(drop=True)
 
     if 1 <= target_pa <= 100:
@@ -407,9 +338,7 @@ def calculate_batter_similarity_batted_ball(batter_name_id_input):
 
     target_values = target_row[columns_to_compare_batter_batted_ball].values
 
-    df_exclude_self['euclidean_distance'] = df_exclude_self.apply(
-        lambda row: euclidean(target_values, row[columns_to_compare_batter_batted_ball].values), axis=1
-    )
+    df_exclude_self['euclidean_distance'] = fast_distance(df_exclude_self, target_values, columns_to_compare_batter_batted_ball)
 
     df_exclude_self['euclidean_distance'] = round(df_exclude_self['euclidean_distance'], 2)
 
@@ -425,7 +354,7 @@ def calculate_batter_similarity_batted_ball(batter_name_id_input):
     target_row_with_distance['euclidean_distance'] = 0.0
     target_row_with_distance['similarity_percent'] = 100.0
 
-    df_with_diff = df_exclude_self.apply(lambda row: pd.Series(batter_calculate_difference_from_mean(row, df_swing_table_all)), axis=1)
+    df_with_diff = fast_difference(df_exclude_self, original_columns_batter)
     df_exclude_self = pd.concat([df_exclude_self, df_with_diff], axis=1).reset_index(drop=True)
 
     if 1 <= target_pa <= 100:
@@ -463,9 +392,7 @@ def calculate_pitcher_similarity_batted_ball(pitcher_name_id_input):
 
     target_values = target_row[columns_to_compare_pitcher_batted_ball].values
 
-    df_exclude_self['euclidean_distance'] = df_exclude_self.apply(
-        lambda row: euclidean(target_values, row[columns_to_compare_pitcher_batted_ball].values), axis=1
-    )
+    df_exclude_self['euclidean_distance'] = fast_distance(df_exclude_self, target_values, columns_to_compare_pitcher_batted_ball)
 
     df_exclude_self['euclidean_distance'] = round(df_exclude_self['euclidean_distance'], 2)
 
@@ -481,7 +408,7 @@ def calculate_pitcher_similarity_batted_ball(pitcher_name_id_input):
     target_row_with_distance['euclidean_distance'] = 0.0
     target_row_with_distance['similarity_percent'] = 100.0
 
-    df_with_diff = df_exclude_self.apply(lambda row: pd.Series(pitcher_calculate_difference_from_mean(row, df_swing_table_all)), axis=1)
+    df_with_diff = fast_difference(df_exclude_self, original_columns_pitcher)
     df_exclude_self = pd.concat([df_exclude_self, df_with_diff], axis=1).reset_index(drop=True)
 
     if 1 <= target_pa <= 100:
@@ -539,7 +466,7 @@ def update_batter_output(batter_name_id_input):
     similar_batters_top5 = similar_batters.sort_values(by='euclidean_distance').head(6)
 
     # 타자 Plate Discipline 유사도 테이블 생성
-    similarity_table_batter = dcc.Graph(figure=display_table_for_batters(similar_batters_top5))
+    similarity_table_batter = ui.card('table', display_table_for_batters(similar_batters_top5), '타자')
 
     # 타자 Batted Ball 유사도 분석 함수 호출
     similar_batters_bb = calculate_batter_similarity_batted_ball(batter_name_id_input)
@@ -551,37 +478,37 @@ def update_batter_output(batter_name_id_input):
     similar_batters_top5_bb = similar_batters_bb.sort_values(by='euclidean_distance').head(6)
 
     # Batted Ball 타자 유사도 테이블 생성
-    similarity_table_batter_bb = dcc.Graph(figure=display_table_for_batters_batted_ball(similar_batters_top5_bb))
+    similarity_table_batter_bb = ui.card('table', display_table_for_batters_batted_ball(similar_batters_top5_bb), '타자')
 
     # 타자 Plate Discipline Strip 그래프
-    plate_discipline_strip_graph_batter = dcc.Graph(figure=plate_discipline_strip_batter(similar_batters))
+    plate_discipline_strip_graph_batter = ui.card('strip', plate_discipline_strip_batter(similar_batters), '타자')
 
     # 타자 Batted Ball Strip 그래프
-    batted_ball_strip_graph_batter = dcc.Graph(figure=batted_ball_strip_batter(similar_batters_bb))
+    batted_ball_strip_graph_batter = ui.card('strip', batted_ball_strip_batter(similar_batters_bb), '타자')
     
     # 타자 Plate Discipline 백분위수 그래프
-    percentile_bar_chart_batter = dcc.Graph(figure=plot_percentile_bar_chart_for_batters(similar_batters_top5, batter_name_id_input))
+    percentile_bar_chart_batter = ui.card('percentile', plot_percentile_bar_chart_for_batters(similar_batters_top5, batter_name_id_input), '타자')
 
     # 타자 Batted Ball 백분위수 그래프
-    percentile_bar_chart_batter_batted_ball = dcc.Graph(figure=plot_percentile_bar_chart_for_batters_batted_ball(similar_batters_top5_bb, batter_name_id_input))
+    percentile_bar_chart_batter_batted_ball = ui.card('percentile', plot_percentile_bar_chart_for_batters_batted_ball(similar_batters_top5_bb, batter_name_id_input), '타자')
 
     # 타자 Plate Discipline 평균과의 차이 그래프
     first_batter_row = similar_batters_top5.iloc[0]
     batter_name = first_batter_row['batter_name_new']
     game_year_batter = int(first_batter_row['game_year'])
-    difference_from_avg_chart_batter = dcc.Graph(figure=plot_difference_from_avg_for_batters(similar_batters_top5, df_swing_table_all, batter_name, game_year_batter))
+    difference_from_avg_chart_batter = ui.card('difference', plot_difference_from_avg_for_batters(similar_batters_top5, df_swing_table_all, batter_name, game_year_batter), '타자')
 
     # 타자 Batted Ball 평균과의 차이 그래프
     first_batter_row_bb = similar_batters_top5_bb.iloc[0]
     batter_name_bb = first_batter_row_bb['batter_name_new']
     game_year_batter_bb = int(first_batter_row_bb['game_year'])
-    difference_from_avg_chart_batter_batted_ball = dcc.Graph(figure=plot_difference_from_avg_for_batters_batted_ball(similar_batters_top5_bb, df_swing_table_all, batter_name_bb, game_year_batter_bb))
+    difference_from_avg_chart_batter_batted_ball = ui.card('difference', plot_difference_from_avg_for_batters_batted_ball(similar_batters_top5_bb, df_swing_table_all, batter_name_bb, game_year_batter_bb), '타자')
 
     # 유클리디안 거리 산포도
-    euclidean_distance_scatter_batter = dcc.Graph(figure=plot_combined_euclidean_distance_scatter_batter(similar_batters, similar_batters_bb))
+    euclidean_distance_scatter_batter = ui.card('scatter', plot_combined_euclidean_distance_scatter_batter(similar_batters, similar_batters_bb), '타자')
 
     # 출력 메시지
-    output_message_batter = f"{game_year_batter} 시즌 {batter_name}의 유사도 분석 결과입니다."
+    output_message_batter = ui.player(batter_name, game_year_batter, first_batter_row['pa'], '타자')
 
     return output_message_batter, similarity_table_batter, plate_discipline_strip_graph_batter, percentile_bar_chart_batter, difference_from_avg_chart_batter, similarity_table_batter_bb, batted_ball_strip_graph_batter, percentile_bar_chart_batter_batted_ball, difference_from_avg_chart_batter_batted_ball, euclidean_distance_scatter_batter
 
@@ -614,7 +541,7 @@ def update_pitcher_output(pitcher_name_id_input):
     similar_pitchers_top5 = similar_pitchers.sort_values(by='euclidean_distance', ascending=True).head(6)
 
     # 투수 Plate Discipline 유사도 테이블 생성
-    similarity_table_pitcher = dcc.Graph(figure=display_table_for_pitchers(similar_pitchers_top5))
+    similarity_table_pitcher = ui.card('table', display_table_for_pitchers(similar_pitchers_top5), '투수')
 
     # 투수 Batted Ball 유사도 분석 함수 호출
     similar_pitchers_bb = calculate_pitcher_similarity_batted_ball(pitcher_name_id_input)
@@ -626,37 +553,37 @@ def update_pitcher_output(pitcher_name_id_input):
     similar_pitchers_top5_bb = similar_pitchers_bb.sort_values(by='euclidean_distance').head(6)
 
     # Batted Ball 투수 유사도 테이블 생성
-    similarity_table_pitcher_bb = dcc.Graph(figure=display_table_for_pitchers_batted_ball(similar_pitchers_top5_bb))
+    similarity_table_pitcher_bb = ui.card('table', display_table_for_pitchers_batted_ball(similar_pitchers_top5_bb), '투수')
 
     # 투수 Plate Discipline Strip 그래프
-    plate_discipline_strip_graph_pitcher = dcc.Graph(figure=plate_discipline_strip_pitcher(similar_pitchers))
+    plate_discipline_strip_graph_pitcher = ui.card('strip', plate_discipline_strip_pitcher(similar_pitchers), '투수')
 
     # 투수 Batted Ball Strip 그래프
-    batted_ball_strip_graph_pitcher = dcc.Graph(figure=batted_ball_strip_pitcher(similar_pitchers_bb))
+    batted_ball_strip_graph_pitcher = ui.card('strip', batted_ball_strip_pitcher(similar_pitchers_bb), '투수')
 
     # 투수 Plate Discipline 백분위수 그래프
-    percentile_bar_chart_pitcher = dcc.Graph(figure=plot_percentile_bar_chart_for_pitchers(similar_pitchers_top5, pitcher_name_id_input))
+    percentile_bar_chart_pitcher = ui.card('percentile', plot_percentile_bar_chart_for_pitchers(similar_pitchers_top5, pitcher_name_id_input), '투수')
 
     # 투수 Batted Ball 백분위수 그래프
-    percentile_bar_chart_pitcher_batted_ball = dcc.Graph(figure=plot_percentile_bar_chart_for_pitchers_batted_ball(similar_pitchers_top5_bb, pitcher_name_id_input))
+    percentile_bar_chart_pitcher_batted_ball = ui.card('percentile', plot_percentile_bar_chart_for_pitchers_batted_ball(similar_pitchers_top5_bb, pitcher_name_id_input), '투수')
 
     # 투수 Plate Discipline 평균과의 차이 그래프
     first_pitcher_row = similar_pitchers_top5.iloc[0]
     pitcher_name = first_pitcher_row['pitcher_name_new']
     game_year_pitcher = int(first_pitcher_row['game_year'])
-    difference_from_avg_chart_pitcher = dcc.Graph(figure=plot_difference_from_avg_for_pitchers(similar_pitchers_top5, df_swing_table_all, pitcher_name, game_year_pitcher))
+    difference_from_avg_chart_pitcher = ui.card('difference', plot_difference_from_avg_for_pitchers(similar_pitchers_top5, df_swing_table_all, pitcher_name, game_year_pitcher), '투수')
 
     # 투수 Batted Ball 평균과의 차이 그래프
     first_pitcher_row_bb = similar_pitchers_top5_bb.iloc[0]
     pitcher_name_bb = first_pitcher_row_bb['pitcher_name_new']
     game_year_pitcher_bb = int(first_pitcher_row_bb['game_year'])
-    difference_from_avg_chart_pitcher_batted_ball = dcc.Graph(figure=plot_difference_from_avg_for_pitchers_batted_ball(similar_pitchers_top5_bb, df_swing_table_all, pitcher_name_bb, game_year_pitcher_bb))
+    difference_from_avg_chart_pitcher_batted_ball = ui.card('difference', plot_difference_from_avg_for_pitchers_batted_ball(similar_pitchers_top5_bb, df_swing_table_all, pitcher_name_bb, game_year_pitcher_bb), '투수')
     
     # 유클리디안 거리 차트 생성
-    euclidean_distance_scatter_pitcher = dcc.Graph(figure=plot_combined_euclidean_distance_scatter_pitcher(similar_pitchers, similar_pitchers_bb))
+    euclidean_distance_scatter_pitcher = ui.card('scatter', plot_combined_euclidean_distance_scatter_pitcher(similar_pitchers, similar_pitchers_bb), '투수')
 
     # 결과 출력 메시지 생성
-    output_message_pitcher = f"{game_year_pitcher} 시즌 {pitcher_name}의 유사도 분석 결과입니다."
+    output_message_pitcher = ui.player(pitcher_name, game_year_pitcher, first_pitcher_row['pa'], '투수')
 
     # 검색 후에만 그래프를 렌더링
     return output_message_pitcher, similarity_table_pitcher, plate_discipline_strip_graph_pitcher, percentile_bar_chart_pitcher, difference_from_avg_chart_pitcher, similarity_table_pitcher_bb, batted_ball_strip_graph_pitcher, percentile_bar_chart_pitcher_batted_ball, difference_from_avg_chart_pitcher_batted_ball, euclidean_distance_scatter_pitcher
